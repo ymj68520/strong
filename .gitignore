@@ -9,6 +9,7 @@ $RECYCLE.BIN/
 .idea/
 .vscode/
 *.iml
+valentine_datasets_official_zenodo_5084605
 
 # Python caches and virtualenvs
 **/__pycache__/

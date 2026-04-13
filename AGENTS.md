@@ -1,41 +1,61 @@
 # Repository Guidelines
 
 ## Project Structure & Module Organization
-- `blockchain/go-norn-main/`: Go blockchain node and IPFS-chain bridge. Entry binaries live in `cmd/`; core logic is in `core/`, `p2p/`, `rpc/`, `pubsub/`, `crypto/`, and `utils/`.
-- `semantic_unification_from_llm_kg/`: Python semantic-unification pipeline. Main code is in `src/`; tests are in `tests/unit`, `tests/contracts`, and `tests/golden`; helper scripts are in `scripts/baseline/`.
-- `database/movie/`: Multi-engine movie schema/data initialization scripts. Each engine has its own folder and `apply.ps1`; shared setup runs from `setup_movie_databases.ps1`.
+- `blockchain/go-norn-main/`: Go blockchain node (PoVF) and IPFS-chain bridge CLI.
+  - Entry binaries: `cmd/norn`, `cmd/ipfs-chain`
+  - Core: `core/`, `p2p/`, `rpc/`, `pubsub/`, `crypto/`, `utils/`
+  - Go module: `github.com/chain-lab/go-norn`
+- `semantic_unification_from_llm_kg/`: Python semantic-unification pipeline.
+  - Entry: `main.py` (`--mode sample` or `--mode all`)
+  - Code: `src/`; tests: `tests/unit/`, `tests/contracts/`, `tests/golden/`
+  - Orchestration: `src/pipeline/` (`run.py`, `run_sampling.py`, `run_initial.py`, `run_auto.py`, `run_domain_share.py`)
+- `database/movie/`: Multi-engine movie schema scripts (PowerShell, Windows).
 
 ## Build, Test, and Development Commands
-- Go (`blockchain/go-norn-main`):
-  - `go build ./cmd/norn` builds the node binary.
-  - `go build -o ./bin/ipfs-chain ./cmd/ipfs-chain` builds the bridge CLI.
-  - `go test ./...` runs all Go tests.
-- Python (`semantic_unification_from_llm_kg`):
-  - `uv sync` installs runtime and dev dependencies.
-  - `uv run ruff check src tests` runs lint checks.
-  - `uv run mypy --explicit-package-bases src tests` runs strict type checks.
-  - `uv run pytest --cov=src --cov-fail-under=80 -q` runs tests with coverage gating.
-  - `python main.py --mode sample` runs a local sample pipeline.
-- Database scripts (`database/movie`):
-  - `.\setup_movie_databases.ps1` initializes supported local databases.
+
+### Go (`blockchain/go-norn-main`)
+```
+go build ./cmd/norn              # node binary
+go build -o ./bin/ipfs-chain ./cmd/ipfs-chain  # bridge CLI
+go test ./...
+```
+
+### Python (`semantic_unification_from_llm_kg`)
+```
+uv sync                          # install dependencies (use uv, not pip)
+uv run ruff check src tests      # lint
+uv run mypy tests                # type-check (NOTE: only checks tests/, not src/)
+uv run pytest --cov=src --cov-fail-under=80 -q  # tests with coverage gate
+python main.py --mode sample     # sampling only (no IPFS/chain needed)
+python main.py --mode all        # full pipeline (requires IPFS API + go-norn RPC)
+```
+
+## Critical Quirks
+
+- **mypy scope**: `pyproject.toml` and pre-commit config restrict mypy to `tests/` only. The `--explicit-package-bases src` variant in older docs is stale; do not assume `src` is type-checked.
+- **.env loading**: `src/configs/config.py` loads `.env` at import time. Any `src/` import will eagerly initialize env vars — do not assume lazy loading.
+- **DatabasePluginRegistry**: New database drivers must be extended in `src/db/plugin_registry.py` and registered; driver logic hardcoded in pipelines will be rejected.
+- **package = false**: The Python project is a script-style package (`pyproject.toml` `[tool.uv] package = false`). It is not installable in editable or wheel form.
 
 ## Coding Style & Naming Conventions
-- Go: format with `gofmt`, keep package names lowercase, and place tests beside code using `_test.go`.
-- Python: 4-space indentation, type hints by default, max line length 100, and Ruff/MyPy compliance before PR.
-- Keep file naming engine-specific and explicit (for example, `movie_postgresql.sql`, `movie_neo4j.cypher`, `apply.ps1`).
+- Go: `gofmt`, lowercase package names, `_test.go` beside code.
+- Python: 4-space indentation, PEP 8, type hints required, max line length 100.
+- Ruff rules: `E, F, I, UP, B, C4, SIM` (E501 ignored); pre-commit auto-fixes.
+- Engine-specific DB files: `movie_<engine>.*` (e.g., `movie_postgresql.sql`).
 
-## Testing Guidelines
-- Go: add tests in the touched package and run `go test ./...` before submission.
-- Python: add tests under `tests/unit` or `tests/contracts` with names like `test_<module>_*.py`.
-- Preserve Python coverage threshold (`--cov-fail-under=80`).
-- For database changes, run the relevant `apply.ps1` or full setup and validate created schema/data.
+## Testing
+- Add unit tests in `tests/unit/test_<module>_*.py`; contract tests in `tests/contracts/`.
+- Minimum 3 edge cases per changed flow (invalid shape, empty value, unexpected type).
+- Coverage gate: `--cov-fail-under=80` (baseline is higher; avoid regressions).
+- `@pytest.mark.live` tests require live IPFS/chain/LLM; skipped by default.
 
 ## Commit & Pull Request Guidelines
-- Follow the existing commit pattern: `scope: imperative summary` (for example, `pipeline: harden runtime guards` or `db,kg: stabilize plugin registry`).
-- Keep commits focused by subsystem and avoid mixing unrelated changes.
-- PRs should include changed paths, commands run (lint/type/test), config or credential impact, and sample CLI output when behavior changes.
+- Format: `scope: imperative summary` (e.g., `pipeline: harden runtime guards`).
+- Commands run must be reported: ruff, mypy, pytest.
+- PRs must note changed paths, env/config impact, and sample CLI output for behavior changes.
 
 ## Security & Configuration Tips
-- Never commit secrets; keep real values in local `.env` files only.
-- Avoid committing generated outputs/logs/databases and local binaries.
-- Treat external inputs (LLM/IPFS/DB responses) as untrusted and validate at integration boundaries.
+- Never commit secrets; use local `.env` files only.
+- Treat all external inputs (LLM/IPFS/DB responses) as untrusted; validate at integration boundaries.
+- Avoid committing generated outputs, logs, or local binaries.
+- `.env` is gitignored but loaded at startup; ensure `semantic_unification_from_llm_kg/.env` exists before running.
